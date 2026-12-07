@@ -86,7 +86,7 @@ def test_all_heads_are_one_request_and_only_matching_head_executes(monkeypatch):
             "model": "test",
             "answers": {
                 "operation": choice(body["questions"]["operation"]["criteria"], "TYPE_TEXT"),
-                "type_text_target": choice(["textbox: Search"], "textbox: Search"),
+                "type_text_target": choice(body["questions"]["type_text_target"]["criteria"], "textbox: Search"),
                 "click_target": {"choice": "invented"},
             },
         }
@@ -1158,6 +1158,48 @@ def test_post_follows_a_local_endpoint_and_skips_the_daemon(monkeypatch):
     monkeypatch.setattr(model, "post_json", lambda url, key, body: urls.append(url) or {})
     model._post({})
     assert urls == ["http://127.0.0.1:11434/v1/systemone"]
+
+
+def _single_target_page():
+    state = page()
+    state["actions"] = [
+        {"id": "e1", "kind": "fill", "label": "Search", "role": "textbox", "value": "", "node": 10},
+        {"id": "wait", "kind": "wait", "label": "Wait"},
+    ]
+    state["fingerprint"] = fingerprint(state)
+    return state
+
+
+def test_a_head_with_one_target_gets_a_no_match_option():
+    _, _, heads, _ = model.build_questions(_single_target_page(), "Search", [])
+    assert list(heads["TYPE_TEXT"]["criteria"]) == ["textbox: Search", model.NO_MATCH_OPTION]
+
+
+def test_a_single_target_is_chosen_past_the_no_match_option(monkeypatch):
+    answer = {
+        "operation": {
+            "type": "choice",
+            "choice": "TYPE_TEXT",
+            "confidence": 0.9,
+            "probabilities": {"TYPE_TEXT": 0.9, "WAIT": 0.05, "DONE": 0.03, "BLOCKED": 0.02},
+        },
+        "type_text_target": {
+            "type": "choice",
+            "choice": "textbox: Search",
+            "confidence": 0.8,
+            "probabilities": {"textbox: Search": 0.8, model.NO_MATCH_OPTION: 0.2},
+        },
+        "final_page": {"type": "noul", "noul": 0.1},
+        "needed_off_screen": {"type": "noul", "noul": 0.1},
+    }
+    monkeypatch.setattr(model, "_post", lambda body: ({"answers": answer, "model": "m"}, "https"))
+    out = model.choose(_single_target_page(), "Search", [])
+    assert out["choice"] == "e1"
+    answer["type_text_target"].update(
+        choice=model.NO_MATCH_OPTION, probabilities={"textbox: Search": 0.2, model.NO_MATCH_OPTION: 0.8}
+    )
+    with pytest.raises(ValueError, match="Invalid TypeSafe response"):
+        model.choose(_single_target_page(), "Search", [])
 
 
 class _FakeChild:

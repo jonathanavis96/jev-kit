@@ -136,6 +136,10 @@ def action_space(actions):
 # country pickers on one page are already past 255. Trim each head to what the API accepts,
 # in the order action_space() built it, and say how many were dropped.
 MAX_CHOICE_OPTIONS = 255
+# Some System One servers (Ollama) also reject a Choice with fewer than two options, and a
+# page can offer one target for an operation. The padding option is never a valid answer.
+MIN_CHOICE_OPTIONS = 2
+NO_MATCH_OPTION = "none of these"
 
 
 def cap_targets(targets):
@@ -247,6 +251,8 @@ def build_questions(state, goal, history):
             if value and operation != "SELECT":
                 detail["current_value"] = value
             criteria[name] = detail or None
+        if len(criteria) < MIN_CHOICE_OPTIONS:
+            criteria[NO_MATCH_OPTION] = None
         heads[operation] = {
             "type": "choice",
             "criteria": criteria,
@@ -337,8 +343,11 @@ def choose(state, goal, history):
         key = operation.lower() + "_target"
         # Unused target heads cannot cause an action. Validate the head selected by the operation.
         named = maps[operation]
-        target_answer = validate_choice(answers.get(key, {}), named)
+        offered = [*named, NO_MATCH_OPTION] if len(named) < MIN_CHOICE_OPTIONS else named
+        target_answer = validate_choice(answers.get(key, {}), offered)
         target_name = target_answer["choice"]
+        if target_name == NO_MATCH_OPTION:
+            raise ValueError(INVALID_DECISION)
         target = named[target_name]
         choice = targets[operation][target]["id"]
         probabilities = {targets[operation][k]["id"]: target_answer["probabilities"][n] for n, k in named.items()}
