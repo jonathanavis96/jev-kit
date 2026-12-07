@@ -9,6 +9,8 @@ import tests  # noqa: F401, I001 -- MUST be the first import. `python3 -m unitte
 import json
 import os
 import socket
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -189,6 +191,30 @@ class TestAskFallback(unittest.TestCase):
         src = inspect.getsource(client)
         self.assertNotIn("import subprocess", src)
         self.assertNotIn("os.system", src)
+
+
+class TestEndpointOverride(unittest.TestCase):
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def _constants(self, **overrides):
+        env = {k: v for k, v in os.environ.items() if k not in ("JEVKIT_API_URL", "JEVKIT_MODEL")}
+        env.update(overrides)
+        code = "from airlock import client; print(client.API_URL); print(client.MODEL)"
+        out = subprocess.run(
+            [sys.executable, "-c", code], cwd=self.ROOT, env=env, capture_output=True, text=True, check=True
+        )
+        return out.stdout.split()
+
+    def test_defaults_to_typesafe(self):
+        self.assertEqual(self._constants(), ["https://api.typesafe.ai/v1/systemone", "jev-latest"])
+
+    def test_env_points_at_local_server(self):
+        got = self._constants(JEVKIT_API_URL="http://127.0.0.1:11434/v1/systemone", JEVKIT_MODEL="clef:cloud")
+        self.assertEqual(got, ["http://127.0.0.1:11434/v1/systemone", "clef:cloud"])
+
+    def test_empty_values_keep_the_defaults(self):
+        got = self._constants(JEVKIT_API_URL="", JEVKIT_MODEL="")
+        self.assertEqual(got, ["https://api.typesafe.ai/v1/systemone", "jev-latest"])
 
 
 if __name__ == "__main__":
