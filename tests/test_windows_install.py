@@ -198,6 +198,52 @@ class TestHookCommandShape(unittest.TestCase):
         self.assertNotIn("windowsapps", found.lower())
 
 
+class TestAppDataRedirection(unittest.TestCase):
+    """A shell started by a packaged app has its AppData writes redirected into
+    the package store, where no other process sees them."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="airlock-redirect-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.local = os.path.join(self.tmp, "Local")
+        self.store = os.path.join(self.local, "Packages", "Some_family", "LocalCache", "Local")
+        os.makedirs(self.store)
+        self.env = {"LOCALAPPDATA": self.local, "APPDATA": os.path.join(self.tmp, "Roaming")}
+
+    def test_a_probe_that_lands_in_the_package_store_is_reported(self):
+        def redirected(_directory, name):
+            with open(os.path.join(self.store, name), "w") as f:
+                f.write("probe")
+
+        with mock.patch.object(wc, "_write_probe", side_effect=redirected):
+            self.assertEqual(wc.redirected_appdata_store(self.env), self.store)
+        self.assertEqual(os.listdir(self.store), [])
+
+    def test_a_probe_that_stays_put_is_not_redirected(self):
+        self.assertIsNone(wc.redirected_appdata_store(self.env))
+        self.assertEqual(os.listdir(self.local), ["Packages"])
+
+    def test_an_unwritable_appdata_is_not_an_error(self):
+        with mock.patch.object(wc, "_write_probe", side_effect=OSError("denied")):
+            self.assertIsNone(wc.redirected_appdata_store(self.env))
+
+    def test_dirs_under_appdata_are_flagged_and_overrides_are_not(self):
+        env = dict(self.env,
+                   AIRLOCK_HOME=os.path.join(self.local, "airlock"),
+                   AIRLOCK_CONFIG_DIR=os.path.join(self.tmp, "Roaming", "airlock"),
+                   AIRLOCK_STATE_DIR=os.path.join(self.tmp, "profile", ".airlock", "state"),
+                   JEVKIT_CONFIG_DIR=os.path.join(self.tmp, "profile", ".airlock", "kit"))
+        with mock.patch.dict(os.environ, env, clear=False):
+            labels = [label for label, _ in wc.appdata_dirs_in_use(env)]
+        self.assertEqual(labels, ["install", "config"])
+
+    def test_the_advice_names_the_four_variables(self):
+        text = wc.REDIRECT_ADVICE % self.store
+        for name in ("AIRLOCK_HOME", "AIRLOCK_CONFIG_DIR", "AIRLOCK_STATE_DIR", "JEVKIT_CONFIG_DIR"):
+            self.assertIn(name, text)
+        self.assertIn(self.store, text)
+
+
 class TestInstallerEndToEnd(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="airlock-win-install-test-")
