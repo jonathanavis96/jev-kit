@@ -274,11 +274,21 @@ def quote(path):
 def hook_command(python_exe, launcher, git_bash=None):
     """The exact string that goes in settings.json.
 
-    With Git Bash:      "<py>" "<launcher>"
+    With Git Bash:      f(){ if [ -f "$1" ]; then "<py>" "$1"; fi; }; f "<launcher>"
     Without Git Bash:   & "<py>" "<launcher>"     (PowerShell's call operator)
+
+    The Git Bash form runs the launcher only when the file exists. A launcher
+    that cannot be opened makes the interpreter exit 2, which Claude Code
+    reads as a block on every tool call, including the ones that would fix it.
     """
-    body = "%s %s" % (quote(python_exe), quote(launcher))
-    return body if git_bash else "& " + body
+    if not git_bash:
+        return "& %s %s" % (quote(python_exe), quote(launcher))
+    return '%s %s' % (bash_guard_prefix(python_exe), quote(launcher))
+
+
+def bash_guard_prefix(python_exe):
+    """The fail-open shell function that precedes the quoted launcher path."""
+    return 'f(){ if [ -f "$1" ]; then %s "$1"; fi; }; f' % quote(python_exe)
 
 
 # --- settings.json -----------------------------------------------------------

@@ -12,6 +12,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -123,6 +124,14 @@ class TestEverythingDetection(unittest.TestCase):
         self.assertIn("index does not appear to be running", status["advice"])
 
 
+def _bash_works():
+    """`bash` on PATH is sometimes the WSL launcher, which fails without WSL."""
+    if not shutil.which("bash"):
+        return False
+    probe = subprocess.run(["bash", "-c", "exit 0"], capture_output=True)
+    return probe.returncode == 0 and not probe.stderr
+
+
 class TestHookCommandShape(unittest.TestCase):
     """The hook command is one of two shapes and they are not interchangeable.
 
@@ -135,10 +144,23 @@ class TestHookCommandShape(unittest.TestCase):
     PY = "C:\\Windows\\py.exe"
     LAUNCHER = "C:\\Users\\alice\\AppData\\Local\\airlock\\airlock-hook.py"
 
-    def test_with_git_bash_it_is_two_quoted_words(self):
+    def test_with_git_bash_it_runs_the_launcher_only_if_it_exists(self):
         cmd = wc.hook_command(self.PY, self.LAUNCHER, git_bash="C:\\Git\\bin\\bash.exe")
-        self.assertEqual(cmd, '"%s" "%s"' % (self.PY, self.LAUNCHER))
+        self.assertEqual(
+            cmd,
+            'f(){ if [ -f "$1" ]; then "%s" "$1"; fi; }; f "%s"' % (self.PY, self.LAUNCHER))
         self.assertFalse(cmd.startswith("&"))
+
+    def test_a_missing_launcher_exits_zero_instead_of_blocking(self):
+        """An interpreter that cannot open its script exits 2, and Claude Code
+        blocks every tool call on a 2."""
+        if not _bash_works():
+            self.skipTest("needs a working bash")
+        cmd = wc.hook_command("python-that-must-not-run", "/no/such/airlock-hook.py",
+                              git_bash="bash")
+        result = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout + result.stderr, "")
 
     def test_without_git_bash_it_gets_the_powershell_call_operator(self):
         cmd = wc.hook_command(self.PY, self.LAUNCHER, git_bash=None)
@@ -311,6 +333,36 @@ class TestInstallerEndToEnd(unittest.TestCase):
         self.assertEqual(data["env"], {"KEEP": "me"})
         self.assertEqual(data["hooks"]["Stop"][0]["hooks"][0]["command"],
                          "somebody-elses-hook")
+
+    GIT_BASH = "C:\\Git\\bin\\bash.exe"
+
+    def _install_with_shell(self, git_bash, *argv):
+        with mock.patch.object(wc, "find_git_bash", return_value=git_bash):
+            return self._install(*argv)
+
+    def test_a_plain_git_bash_entry_is_upgraded_to_the_fail_open_form(self):
+        os.makedirs(os.path.dirname(self.settings), exist_ok=True)
+        old = '"C:\\Python313\\python.exe" "C:\\Old\\airlock\\airlock-hook.py"'
+        with open(self.settings, "w") as f:
+            json.dump({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
+                {"type": "command", "command": old}]}]}}, f)
+        self._install_with_shell(self.GIT_BASH, "--wire")
+        entries = self._read_settings()["hooks"]["PreToolUse"]
+        self.assertEqual(len(entries), 1)
+        command = entries[0]["hooks"][0]["command"]
+        self.assertTrue(command.startswith('f(){ if [ -f "$1" ]; then '))
+        self.assertIn('"C:\\Python313\\python.exe" "$1"', command)
+        self.assertTrue(command.endswith('airlock-hook.py"'))
+
+    def test_the_shell_shape_follows_git_bash_in_both_directions(self):
+        self._install_with_shell(self.GIT_BASH, "--wire")
+        self.assertTrue(self._hook_command().startswith("f(){"))
+        self._install_with_shell(None, "--wire")
+        self.assertTrue(self._hook_command().startswith('& "'))
+        self.assertNotIn("f(){", self._hook_command())
+        self._install_with_shell(self.GIT_BASH, "--wire")
+        self.assertTrue(self._hook_command().startswith("f(){"))
+        self.assertEqual(len(self._read_settings()["hooks"]["PreToolUse"]), 1)
 
     def test_wiring_twice_is_a_no_op(self):
         self._install("--wire")
