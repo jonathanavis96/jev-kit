@@ -279,6 +279,7 @@ comes back.
 | `TEXT_MODEL_PROVIDER` | chosen for you | Set by hand to override the choice above. |
 | `JEV_OFFSCREEN_MAX` | `100` | How many off-viewport links a snapshot may offer. `0` is upstream's viewport-only behaviour, `-1` fills the budget. |
 | `JEV_SYSTEMONE_SOCKET` | the airlock daemon's socket | An empty value sends every decision straight over HTTPS. |
+| `JEVKIT_API_URL`, `JEVKIT_MODEL` | TypeSafe, `jev-latest` | Send Jev's decisions to a local System One server instead. See [local-endpoint.md](../docs/local-endpoint.md). |
 | `JEV_PLANNER_MODEL` | `sonnet` | The planner for `plan: true` when the call names none. |
 | `JEV_PAGE_TEXT_CHARS` | see model.py | Characters of page text in Jev's state per decision. |
 | `JEV_DONE_CONFIDENCE`, `JEV_BLOCKED_CONFIDENCE` | see agent.py | Below this, a DONE or BLOCKED is looked at again once before it ends the run. |

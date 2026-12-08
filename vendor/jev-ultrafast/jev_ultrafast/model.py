@@ -264,7 +264,7 @@ def build_questions(state, goal, history):
     if limit:
         page["text"] = (state.get("text") or "")[:limit]
     body = {
-        "model": os.environ.get("TYPESAFE_MODEL", "jev-latest"),
+        "model": os.environ.get("TYPESAFE_MODEL") or os.environ.get("JEVKIT_MODEL") or "jev-latest",
         "state": {
             "page": page,
             "elements": shown,
@@ -276,11 +276,15 @@ def build_questions(state, goal, history):
     return body, operation_head, heads, (targets, controls, operations, maps, omitted_targets)
 
 
+DEFAULT_SYSTEMONE_URL = "https://api.typesafe.ai/v1/systemone"
+
+
 def _post(body):
-    result = post_via_socket(body)
+    url = os.environ.get("JEVKIT_API_URL") or DEFAULT_SYSTEMONE_URL
+    result = post_via_socket(body) if url == DEFAULT_SYSTEMONE_URL else None
     if result is not None:
         return result, "daemon"
-    return post_json("https://api.typesafe.ai/v1/systemone", os.environ["TYPESAFE_API_KEY"], body), "https"
+    return post_json(url, os.environ["TYPESAFE_API_KEY"], body), "https"
 
 
 def valid_noul(answer):

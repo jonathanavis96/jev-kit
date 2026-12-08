@@ -1140,6 +1140,26 @@ def test_the_page_check_is_one_noul_with_the_task_as_data(monkeypatch):
     assert "`task`" in model.TASK_COMPLETE
 
 
+def test_post_goes_to_typesafe_by_default(monkeypatch):
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.delenv("JEVKIT_API_URL", raising=False)
+    monkeypatch.setattr(model, "post_via_socket", lambda body: None)
+    urls = []
+    monkeypatch.setattr(model, "post_json", lambda url, key, body: urls.append(url) or {})
+    model._post({})
+    assert urls == [model.DEFAULT_SYSTEMONE_URL]
+
+
+def test_post_follows_a_local_endpoint_and_skips_the_daemon(monkeypatch):
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    monkeypatch.setenv("JEVKIT_API_URL", "http://127.0.0.1:11434/v1/systemone")
+    monkeypatch.setattr(model, "post_via_socket", lambda body: pytest.fail("the daemon talks to TypeSafe"))
+    urls = []
+    monkeypatch.setattr(model, "post_json", lambda url, key, body: urls.append(url) or {})
+    model._post({})
+    assert urls == ["http://127.0.0.1:11434/v1/systemone"]
+
+
 class _FakeChild:
     def __init__(self):
         self.terminated = False

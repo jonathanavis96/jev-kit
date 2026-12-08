@@ -74,8 +74,10 @@ Run it from the repository root. A working server prints `lookup`.
   the daemon's connection fails and every call falls back to the direct
   request, which works. Use an `https://` endpoint if you want the warm
   connection.
-- **Only the guard follows these variables.** The browser agent in
-  `vendor/jev-ultrafast` still calls the hosted endpoint.
+- **The browser agent follows them too.** `vendor/jev-ultrafast` sends Jev's
+  decisions to `JEVKIT_API_URL` and takes the model from `TYPESAFE_MODEL`,
+  then `JEVKIT_MODEL`. It skips the warm daemon while a custom URL is set.
+  Its text-writing step is a separate model and is unchanged.
 - **Judgement quality is the model's.** The rules table and the confidence
   thresholds were tuned against Jev. Stay in shadow mode and read the log
   before you arm `enforce`; see
