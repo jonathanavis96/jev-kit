@@ -152,6 +152,26 @@ prints those lines. Claiming the ownership check passed would be a lie, and
 refusing every pointer on Windows would take the guard offline over a question
 the standard library cannot answer there.
 
+### If you install from a packaged app's shell (Claude Desktop)
+
+Run the installer from an ordinary terminal where you can. A shell started by
+a packaged (MSIX) app, such as Claude Desktop, has every write under
+`%APPDATA%` and `%LOCALAPPDATA%` redirected into that app's package store
+(`%LOCALAPPDATA%\Packages\<family>\LocalCache`). That shell reads the files
+back at the normal path, so the install looks fine, but no other process sees
+it. A Claude Code session in a terminal then fails the hook with `[Errno 2]`,
+or runs without the guard.
+
+The installer and the doctor probe for this. If they report it, install
+outside AppData:
+
+1. Pick folders under your profile, for example `%USERPROFILE%\.airlock`,
+   `.airlock\config`, `.airlock\state` and `.airlock\kit`.
+2. Set `AIRLOCK_HOME`, `AIRLOCK_CONFIG_DIR`, `AIRLOCK_STATE_DIR` and
+   `JEVKIT_CONFIG_DIR` to them, then run the installer.
+3. Put the same four variables in the `env` block of `settings.json`, so the
+   hook finds them at run time. Put the key file in `.airlock\kit\env`.
+
 ### Wire it up
 
 ```cmd

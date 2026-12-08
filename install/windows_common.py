@@ -43,6 +43,7 @@ Nothing here ever needs Administrator, writes outside the user's profile, or
 touches the registry, a service, or PATH.
 """
 import datetime
+import glob
 import json
 import os
 import shutil
@@ -53,7 +54,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from airlock import paths
+from airlock import paths, winpath
 from airlock.platform_compat import is_windows
 
 LAUNCHER_NAME = "airlock-hook.py"
@@ -202,6 +203,73 @@ def resolve_current(env=None):
     return junction if os.path.isdir(junction) else None
 
 
+# --- AppData redirected by a packaged app ------------------------------------
+
+def _write_probe(directory, name):
+    """Create the probe file, for tests to replace."""
+    with open(os.path.join(directory, name), "w") as f:
+        f.write("probe")
+
+
+def redirected_appdata_store(env=None):
+    """The package store that captures writes under %LOCALAPPDATA%, or None.
+
+    A process started by a packaged (MSIX) app, Claude Desktop among them, has
+    its AppData writes redirected into the app's package store, under Packages
+    in %LOCALAPPDATA%. It still reads them back at the normal path, so nothing
+    looks wrong from inside; every other process sees no such file.
+    GetCurrentPackageFullName reports no identity for these children, so the
+    only reliable test is to write a file and see where it landed. Never
+    raises."""
+    env = os.environ if env is None else env
+    local = env.get("LOCALAPPDATA")
+    if not local or not os.path.isdir(local):
+        return None
+    name = ".jevkit-redirect-probe-%d" % os.getpid()
+    try:
+        _write_probe(local, name)
+    except Exception:
+        return None
+    stores = glob.glob(os.path.join(local, "Packages", "*", "LocalCache", "Local"))
+    try:
+        for store in stores:
+            if os.path.exists(os.path.join(store, name)):
+                return store
+        return None
+    finally:
+        for where in [local] + stores:
+            try:
+                os.remove(os.path.join(where, name))
+            except OSError:
+                pass
+
+
+def appdata_dirs_in_use(env=None):
+    """The airlock directories that resolve under %APPDATA% or %LOCALAPPDATA%."""
+    env = os.environ if env is None else env
+    roots = [env[v] for v in ("APPDATA", "LOCALAPPDATA") if env.get(v)]
+    found = []
+    for label, path in (("install", paths.install_home()), ("config", paths.config_dir()),
+                        ("state", paths.state_dir()), ("key", paths.kit_config_dir())):
+        if any(winpath.is_under(str(path), root) for root in roots):
+            found.append((label, str(path)))
+    return found
+
+
+REDIRECT_ADVICE = (
+    "Writes under AppData are being redirected into the package store:\n"
+    "  %s\n"
+    "  This shell was started by a packaged app (Claude Desktop). Files installed\n"
+    "  under %%APPDATA%% and %%LOCALAPPDATA%% show up here but are invisible to every\n"
+    "  other process, so the hook fails in a terminal or CLI session. Install\n"
+    "  outside AppData instead: set AIRLOCK_HOME, AIRLOCK_CONFIG_DIR,\n"
+    "  AIRLOCK_STATE_DIR and JEVKIT_CONFIG_DIR to folders under your profile\n"
+    "  (for example %%USERPROFILE%%\\.airlock, with config, state and kit folders\n"
+    "  inside it) before running this installer, and put the same four variables\n"
+    "  in the \"env\" block of settings.json so the hook finds them at run time."
+)
+
+
 # --- the Python interpreter to put in the hook command ------------------------
 
 def find_python(env=None):
@@ -274,11 +342,21 @@ def quote(path):
 def hook_command(python_exe, launcher, git_bash=None):
     """The exact string that goes in settings.json.
 
-    With Git Bash:      "<py>" "<launcher>"
+    With Git Bash:      f(){ if [ -f "$1" ]; then "<py>" "$1"; fi; }; f "<launcher>"
     Without Git Bash:   & "<py>" "<launcher>"     (PowerShell's call operator)
+
+    The Git Bash form runs the launcher only when the file exists. A launcher
+    that cannot be opened makes the interpreter exit 2, which Claude Code
+    reads as a block on every tool call, including the ones that would fix it.
     """
-    body = "%s %s" % (quote(python_exe), quote(launcher))
-    return body if git_bash else "& " + body
+    if not git_bash:
+        return "& %s %s" % (quote(python_exe), quote(launcher))
+    return '%s %s' % (bash_guard_prefix(python_exe), quote(launcher))
+
+
+def bash_guard_prefix(python_exe):
+    """The fail-open shell function that precedes the quoted launcher path."""
+    return 'f(){ if [ -f "$1" ]; then %s "$1"; fi; }; f' % quote(python_exe)
 
 
 # --- settings.json -----------------------------------------------------------

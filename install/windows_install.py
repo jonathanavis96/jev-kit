@@ -130,6 +130,9 @@ def report_prerequisites(p):
             "  Without a key the guard still installs and still fails open: it\n"
             "  simply judges nothing, so only the code-only rules fire."
             % key_file)
+    store = wc.redirected_appdata_store()
+    if store and wc.appdata_dirs_in_use():
+        warnings.append(wc.REDIRECT_ADVICE % store)
     es = everything.status()
     if es["advice"]:
         warnings.append(es["advice"])

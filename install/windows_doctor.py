@@ -343,6 +343,23 @@ def check_paths(r):
         r.skip("no key file at %s; the guard fails open and judges nothing" % key_file)
 
 
+def check_appdata_redirection(r):
+    r.head("AppData redirection")
+    store = wc.redirected_appdata_store()
+    if not store:
+        r.ok("writes under %LOCALAPPDATA% are not redirected")
+        return
+    in_use = wc.appdata_dirs_in_use()
+    if not in_use:
+        r.ok("writes under %LOCALAPPDATA% are redirected, but no airlock "
+             "directory lives under AppData")
+        return
+    r.bad("the install is in redirected AppData, so other processes cannot see it: %s"
+          % ", ".join("%s=%s" % pair for pair in in_use))
+    for line in (wc.REDIRECT_ADVICE % store).splitlines():
+        print("        " + line)
+
+
 def check_file_search(r):
     r.head("File search (voidtools Everything)")
     result = scope.classify_command(SEARCH_COMMAND, str(paths.install_home()), windows=True)
@@ -477,6 +494,7 @@ def main(argv=None):
     check_hook(r, hook, python_exe)
     check_session_check(r, release, python_exe)
     check_paths(r)
+    check_appdata_redirection(r)
     check_file_search(r)
     check_daemon(r)
     check_health(r, python_exe)
