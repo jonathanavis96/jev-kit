@@ -5,6 +5,7 @@ Never puts the API key on a command line: it goes in an Authorization header
 built in-process, never through a subprocess or shell.
 """
 import json
+import os
 import socket
 import time
 import urllib.error
@@ -14,8 +15,8 @@ import uuid
 from . import keyfile, paths
 from .platform_compat import has_unix_sockets
 
-API_URL = "https://api.typesafe.ai/v1/systemone"
-MODEL = "jev-latest"
+API_URL = os.environ.get("JEVKIT_API_URL") or "https://api.typesafe.ai/v1/systemone"
+MODEL = os.environ.get("JEVKIT_MODEL") or "jev-latest"
 DEFAULT_TIMEOUT = 5
 
 DAEMON_CONNECT_TIMEOUT = 0.2

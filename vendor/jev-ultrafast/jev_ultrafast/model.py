@@ -136,6 +136,10 @@ def action_space(actions):
 # country pickers on one page are already past 255. Trim each head to what the API accepts,
 # in the order action_space() built it, and say how many were dropped.
 MAX_CHOICE_OPTIONS = 255
+# Some System One servers (Ollama) also reject a Choice with fewer than two options, and a
+# page can offer one target for an operation. The padding option is never a valid answer.
+MIN_CHOICE_OPTIONS = 2
+NO_MATCH_OPTION = "none of these"
 
 
 def cap_targets(targets):
@@ -247,6 +251,8 @@ def build_questions(state, goal, history):
             if value and operation != "SELECT":
                 detail["current_value"] = value
             criteria[name] = detail or None
+        if len(criteria) < MIN_CHOICE_OPTIONS:
+            criteria[NO_MATCH_OPTION] = None
         heads[operation] = {
             "type": "choice",
             "criteria": criteria,
@@ -264,7 +270,7 @@ def build_questions(state, goal, history):
     if limit:
         page["text"] = (state.get("text") or "")[:limit]
     body = {
-        "model": os.environ.get("TYPESAFE_MODEL", "jev-latest"),
+        "model": os.environ.get("TYPESAFE_MODEL") or os.environ.get("JEVKIT_MODEL") or "jev-latest",
         "state": {
             "page": page,
             "elements": shown,
@@ -276,11 +282,15 @@ def build_questions(state, goal, history):
     return body, operation_head, heads, (targets, controls, operations, maps, omitted_targets)
 
 
+DEFAULT_SYSTEMONE_URL = "https://api.typesafe.ai/v1/systemone"
+
+
 def _post(body):
-    result = post_via_socket(body)
+    url = os.environ.get("JEVKIT_API_URL") or DEFAULT_SYSTEMONE_URL
+    result = post_via_socket(body) if url == DEFAULT_SYSTEMONE_URL else None
     if result is not None:
         return result, "daemon"
-    return post_json("https://api.typesafe.ai/v1/systemone", os.environ["TYPESAFE_API_KEY"], body), "https"
+    return post_json(url, os.environ["TYPESAFE_API_KEY"], body), "https"
 
 
 def valid_noul(answer):
@@ -333,8 +343,11 @@ def choose(state, goal, history):
         key = operation.lower() + "_target"
         # Unused target heads cannot cause an action. Validate the head selected by the operation.
         named = maps[operation]
-        target_answer = validate_choice(answers.get(key, {}), named)
+        offered = [*named, NO_MATCH_OPTION] if len(named) < MIN_CHOICE_OPTIONS else named
+        target_answer = validate_choice(answers.get(key, {}), offered)
         target_name = target_answer["choice"]
+        if target_name == NO_MATCH_OPTION:
+            raise ValueError(INVALID_DECISION)
         target = named[target_name]
         choice = targets[operation][target]["id"]
         probabilities = {targets[operation][k]["id"]: target_answer["probabilities"][n] for n, k in named.items()}

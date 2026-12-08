@@ -62,6 +62,10 @@ install/install.sh          # guard + session check + daemon + monitoring
 Python, not bash. Follow
 **[docs/INSTALL-WINDOWS.md](docs/INSTALL-WINDOWS.md)** instead.
 
+**No TypeSafe account?** The guard can judge with a local Ollama or
+llama.cpp System One server instead:
+**[docs/local-endpoint.md](docs/local-endpoint.md)**.
+
 `install.sh` never runs `sudo`, never writes outside `$HOME`, and never edits a
 `settings.json` unless you pass `--wire`. Without `--wire` it prints the exact
 JSON to add and stops. `--check-only` prints the plan and installs nothing.
